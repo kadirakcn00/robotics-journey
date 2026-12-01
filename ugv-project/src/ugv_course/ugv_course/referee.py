@@ -22,6 +22,10 @@ MOVE_TOL = 0.01          # lazer acikken izin verilen kayma (m)
 TURRET_TOL = 0.005       # lazer acikken izin verilen taret acisi degisimi (rad)
 MAX_SHOTS = 3
 TIME_LIMIT = 15 * 60
+# Hakem ciktisi Ingilizce; parkur dosyasindaki asama adlari Turkce kalir
+STAGE_NAMES = {1: 'water crossing', 2: 'gravel road', 3: 'side slope', 4: 'vertical obstacle',
+               5: 'traffic cones', 6: 'sliding obstacle', 7: 'bumpy terrain',
+               8: 'steep slope (up)', 9: 'shooting zone', 10: 'steep slope (down)'}
 
 
 class Referee:
@@ -78,7 +82,7 @@ class Referee:
         if self.start_t is None:
             if math.hypot(x - self.start_pose[0], y - self.start_pose[1]) > 0.05:
                 self.start_t = t
-                out.append(self._event(t, 'KOSU BASLADI'))
+                out.append(self._event(t, 'RUN STARTED'))
             else:
                 return out
         if self.finish_t is not None:
@@ -94,7 +98,7 @@ class Referee:
         touching = g.hits_barrier(L, x, y, yaw)
         if touching and not self.barrier_touching:
             self.barrier_contacts += 1
-            out.append(self._event(t, 'BARIYER TEMASI -5'))
+            out.append(self._event(t, 'BARRIER CONTACT -5'))
         self.barrier_touching = touching
 
         # Koni temaslari
@@ -103,7 +107,7 @@ class Referee:
             if hit and i not in self.cone_touching:
                 self.cone_touching.add(i)
                 self.cone_contacts += 1
-                out.append(self._event(t, f'KONI {i + 1} TEMASI -5'))
+                out.append(self._event(t, f'CONE {i + 1} CONTACT -5'))
             elif not hit:
                 self.cone_touching.discard(i)
 
@@ -111,7 +115,7 @@ class Referee:
         if slider_y is not None and not self.slider_contact and \
                 g.hits_slider(L, x, y, yaw, slider_y):
             self.slider_contact = True
-            out.append(self._event(t, 'KAYAR ENGEL TEMASI: asama puani 0'))
+            out.append(self._event(t, 'SLIDING OBSTACLE CONTACT: stage points 0'))
 
         # Stop cizgileri (C sirasinda, cizgiye yakin ve duruyorken)
         rp = L['ramps']
@@ -125,8 +129,8 @@ class Referee:
                     self.stops[key] += dt               # cizgide duruyor: sureyi biriktir
                     if self.stops[key] >= STOP_TIME:
                         self.stop_ok[key] = True
-                        out.append(self._event(t, f'STOP ({"cikis" if key == "up" else "inis"})'
-                                                  f' >= {STOP_TIME:.0f} s: tamam'))
+                        out.append(self._event(t, f'STOP ({"up" if key == "up" else "down"})'
+                                                  f' >= {STOP_TIME:.0f} s: OK'))
                 else:
                     self.stops[key] = 0.0               # hareket etti: bastan say
 
@@ -135,11 +139,11 @@ class Referee:
         in_zone = row_y == s9[2] and s9[3] <= x <= s9[4]
         if in_zone and self.autonomous and target_seen and not self.target_detected:
             self.target_detected = True
-            out.append(self._event(t, 'OTONOM HEDEF TESPITI +10'))
+            out.append(self._event(t, 'AUTONOMOUS TARGET DETECTION +10'))
         out += self._update_laser(t, x, y, z, yaw, pan, tilt, laser_on, in_zone)
 
         # Asama gecisleri
-        for sid, (_, name, sy, x0, x1) in self.stages.items():
+        for sid, (_, _name, sy, x0, x1) in self.stages.items():
             if sid in self.passed or abs(y - sy) >= 0.7:
                 continue
             h = self.rows[sy]
@@ -148,13 +152,14 @@ class Referee:
             elif self.inside.get(sid) and ((h < 0 and x < x0) or (h > 0 and x > x1)):
                 pts = self._stage_points(sid)
                 self.passed[sid] = pts
-                out.append(self._event(t, f'ASAMA {sid} ({name}) GECILDI: {pts} puan'))
+                name = STAGE_NAMES.get(sid, _name)
+                out.append(self._event(t, f'STAGE {sid} ({name}) PASSED: {pts} points'))
 
         # Bitis: aracin onu cizgiyi gecince
         front_x = x + g.FOOT[0] * math.cos(yaw)
         if 10 in self.passed and row_y == L['road']['rows']['C'][0] and front_x < L['finish_x']:
             self.finish_t = t
-            out.append(self._event(t, f'BITIS: kosu suresi {t - self.start_t:.1f} s'))
+            out.append(self._event(t, f'FINISH: run time {t - self.start_t:.1f} s'))
         return out
 
     def _stage_points(self, sid):
@@ -189,7 +194,7 @@ class Referee:
                     s['moved'] = True
                     self.laser_violation = True
                     self.shooting_closed = True
-                    out.append(self._event(t, 'LAZER ACIKKEN HAREKET -10: atis sona erdi'))
+                    out.append(self._event(t, 'MOVED WITH LASER ON -10: shooting closed'))
                     self.shot = None
         elif not laser_on and self.shot is not None:
             s, self.shot = self.shot, None
@@ -197,9 +202,9 @@ class Referee:
             hit = g.laser_hit(self.L, x, y, z, yaw, pan, tilt)
             pts = g.ring_points(self.L, hit) if dur >= 1.0 else 0
             self.shots.append(pts)
-            where = f'merkezden {math.hypot(*hit) * 100:.1f} cm' if hit else 'hedef disi'
-            out.append(self._event(t, f'ATIS {len(self.shots)}: lazer {dur:.1f} s, {where} '
-                                      f'-> {pts} puan' + ('' if dur >= 1.0 else ' (1 s alti)')))
+            where = f'{math.hypot(*hit) * 100:.1f} cm from centre' if hit else 'missed the target'
+            out.append(self._event(t, f'SHOT {len(self.shots)}: laser {dur:.1f} s, {where} '
+                                      f'-> {pts} points' + ('' if dur >= 1.0 else ' (under 1 s)')))
             if len(self.shots) >= MAX_SHOTS:
                 self.shooting_closed = True
         return out
@@ -209,13 +214,13 @@ class Referee:
         out = []
         if self.accel_line_t is None and x >= a['line']:
             self.accel_line_t = t
-            out.append(self._event(t, f'HIZLANMA CIZGISI: {t - self.start_t:.2f} s'))
+            out.append(self._event(t, f'ACCELERATION LINE: {t - self.start_t:.2f} s'))
         if self.accel_line_t is not None and speed < 0.01 and t - self.accel_line_t > 0.5:
             self.finish_t = t
             stop = x - a['line']
             ok = stop <= a['stop_zone'] and not g.hits_barrier(self.L, x, y, 0.0)
-            out.append(self._event(t, f'DURDU: cizgiden {stop:.2f} m '
-                                      f'({"guvenli" if ok else "DURMA ALANI ASILDI"})'))
+            out.append(self._event(t, f'STOPPED: {stop:.2f} m after the line '
+                                      f'({"safe" if ok else "STOPPING ZONE EXCEEDED"})'))
         return out
 
     # ---------------------------------------------------------------- ozet
@@ -228,32 +233,32 @@ class Referee:
         return pts
 
     def summary(self, t_now=None):
-        lines = ['==================== HAKEM RAPORU ====================']
+        lines = ['==================== REFEREE REPORT ====================']
         if self.run == 'accel':
             if self.accel_line_t is not None:
-                lines.append(f'Hizlanma: {self.accel_line_t - self.start_t:.2f} s '
-                             f'(siralama puani takimlar arasi karsilastirmayla verilir)')
+                lines.append(f'Acceleration: {self.accel_line_t - self.start_t:.2f} s '
+                             f'(ranking points are given by comparing teams)')
             else:
-                lines.append('Hizlanma cizgisi gecilmedi')
+                lines.append('Acceleration line not crossed')
             return lines
-        for sid, (_, name, *_r) in sorted(self.stages.items()):
+        for sid, (_, _name, *_r) in sorted(self.stages.items()):
             if sid in (8, 9):
                 continue
             mark = f'{self.passed[sid]:3d}' if sid in self.passed else '  -'
-            lines.append(f'  {sid:2d} {name:18s} {mark}')
-        lines.append(f'     stoplar: cikis {"tamam" if self.stop_ok["up"] else "YOK"}, '
-                     f'inis {"tamam" if self.stop_ok["down"] else "YOK"}')
+            lines.append(f'  {sid:2d} {STAGE_NAMES.get(sid, _name):18s} {mark}')
+        lines.append(f'     stops: up {"OK" if self.stop_ok["up"] else "MISSED"}, '
+                     f'down {"OK" if self.stop_ok["down"] else "MISSED"}')
         best = max(self.shots) if self.shots else 0
-        lines.append(f'  atislar: {self.shots or "-"} -> en iyi {best}'
-                     + ('  (lazer hareket cezasi -10)' if self.laser_violation else ''))
+        lines.append(f'  shots: {self.shots or "-"} -> best {best}'
+                     + ('  (laser motion penalty -10)' if self.laser_violation else ''))
         if self.autonomous:
-            lines.append(f'  hedef tespiti: {10 if self.target_detected else 0}')
-        lines.append(f'  koni temasi: {self.cone_contacts}   '
-                     f'bariyer temasi: {self.barrier_contacts} (-{5 * self.barrier_contacts})')
+            lines.append(f'  target detection: {10 if self.target_detected else 0}')
+        lines.append(f'  cone contacts: {self.cone_contacts}   '
+                     f'barrier contacts: {self.barrier_contacts} (-{5 * self.barrier_contacts})')
         end = self.finish_t if self.finish_t is not None else t_now
         if self.start_t is not None and end is not None:
             dur = end - self.start_t
-            lines.append(f'  kosu suresi: {dur:.1f} s' + ('' if self.finish_t else ' (bitmedi)')
-                         + ('  15 DK ASILDI' if dur > TIME_LIMIT else ''))
-        lines.append(f'  TOPLAM: {self.total()} puan (+ sure siralamasi en fazla 100)')
+            lines.append(f'  run time: {dur:.1f} s' + ('' if self.finish_t else ' (not finished)')
+                         + ('  15 MIN LIMIT EXCEEDED' if dur > TIME_LIMIT else ''))
+        lines.append(f'  TOTAL: {self.total()} points (+ time ranking, up to 100)')
         return lines
