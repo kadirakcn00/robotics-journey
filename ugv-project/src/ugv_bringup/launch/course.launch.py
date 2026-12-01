@@ -145,7 +145,8 @@ def launch_setup(context):
         package='rviz2',
         executable='rviz2',
         output='screen',
-        arguments=['-d', os.path.join(bringup_share, 'config', 'perception.rviz')],
+        # Parkurda arka kamerada tabela okuyucu yok: geri kamera paneli ham goruntuyu gosterir
+        arguments=['-d', os.path.join(bringup_share, 'config', 'course.rviz')],
         parameters=[{'use_sim_time': True}],
         condition=IfCondition(LaunchConfiguration('rviz')),
     )
