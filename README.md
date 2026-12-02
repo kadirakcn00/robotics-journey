@@ -488,6 +488,8 @@ ros2 launch ugv_bringup course.launch.py mission:=true
 ros2 launch ugv_bringup course.launch.py mission:=true start:=accel
 ```
 
+A camera window opens with the autonomous run: the driver station in view-only mode shows the three cameras and the mission status, and sends no commands. Turn it off with `cameras:=false`. `mission:=true` and `driver:=true` cannot be used together, since both drive the robot.
+
 <p align="center">
   <img src="./ugv-project/images/autonomy_gazebo.png" width="95%" alt="Autonomous run in Gazebo" />
 </p>
