@@ -14,6 +14,7 @@ Parkur fizik testi (robot parkuru kendisi surer, takildigi asamayi raporlar):
 Otonom kosu (robot parkuru kendi sensorleriyle surer, atis yapar):
     ros2 launch ugv_bringup course.launch.py mission:=true
     ros2 launch ugv_bringup course.launch.py mission:=true start:=accel
+    Kameralar ayrica bir izleme penceresinde acilir (komut gondermez); kapatmak: cameras:=false
 
 Hakem (varsayilan acik) her kosuyu sartnamenin puan tablosuna gore puanlar: referee:=false
 
@@ -122,6 +123,10 @@ def launch_setup(context):
     )
 
     mission_on = LaunchConfiguration('mission')
+    autonomous = mission_on.perform(context) == 'true'
+    if autonomous and LaunchConfiguration('driver').perform(context) == 'true':
+        raise RuntimeError('mission:=true ve driver:=true birlikte acilamaz: ikisi de /cmd_vel '
+                           'yayinlar. Otonom kosuda kameralar izleme penceresinde zaten acilir.')
     mission = Node(
         package='ugv_autonomy',
         executable='mission',
@@ -131,13 +136,23 @@ def launch_setup(context):
         condition=IfCondition(mission_on),
     )
 
+    # Otonom kosuda surucu konsolunun izleme modu: kameralar + gorev durumu, komut yok
+    camera_view = Node(
+        package='ugv_teleop',
+        executable='driver_station',
+        name='camera_view',
+        output='screen',
+        parameters=[{'view_only': True}],
+        condition=IfCondition(LaunchConfiguration('cameras')),
+    )
+
     referee = Node(
         package='ugv_course',
         executable='referee',
         name='referee',
         output='screen',
         parameters=[{'use_sim_time': True, 'run': start,
-                     'autonomous': mission_on.perform(context) == 'true'}],
+                     'autonomous': autonomous}],
         condition=IfCondition(LaunchConfiguration('referee')),
     )
 
@@ -145,7 +160,8 @@ def launch_setup(context):
         package='rviz2',
         executable='rviz2',
         output='screen',
-        arguments=['-d', os.path.join(bringup_share, 'config', 'perception.rviz')],
+        # Parkurda arka kamerada tabela okuyucu yok: geri kamera paneli ham goruntuyu gosterir
+        arguments=['-d', os.path.join(bringup_share, 'config', 'course.rviz')],
         parameters=[{'use_sim_time': True}],
         condition=IfCondition(LaunchConfiguration('rviz')),
     )
@@ -156,7 +172,7 @@ def launch_setup(context):
                                   os.path.join(course_share, 'models')),
         sim, water, slider, slider_bridge, sign_detector, target_detector, driver, tester,
         mission, referee, rviz,
-    ]
+    ] + ([camera_view] if autonomous else [])
 
 
 def generate_launch_description():
@@ -172,6 +188,8 @@ def generate_launch_description():
                               description='true: parkur test surucusu robotu kendisi surer'),
         DeclareLaunchArgument('mission', default_value='false',
                               description='true: otonom kosu (gercek konumu kullanmaz)'),
+        DeclareLaunchArgument('cameras', default_value='true',
+                              description='true: otonom kosuda kamera izleme penceresi'),
         DeclareLaunchArgument('referee', default_value='true',
                               description='true: hakem puanlamasi'),
         OpaqueFunction(function=launch_setup),

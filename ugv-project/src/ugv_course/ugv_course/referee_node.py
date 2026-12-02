@@ -52,8 +52,8 @@ class RefereeNode(Node):
         self.create_subscription(PointStamped, '/perception/aim/target', self.on_target, 10)
         self.pub = self.create_publisher(String, '/course/referee', 10)
         self.create_timer(1.0 / self.get_parameter('rate').value, self.on_timer)
-        self.get_logger().info(f'Hakem hazir: kosu={run}, '
-                               f'{"otonom" if auto else "manuel"}')
+        self.get_logger().info(f'Referee ready: run={run}, '
+                               f'{"autonomous" if auto else "manual"}')
 
     def on_pose(self, msg):
         p = msg.pose.pose
@@ -82,9 +82,9 @@ class RefereeNode(Node):
         seen = time.monotonic() - self.target_wall < 0.5
         for line in self.ref.update(t, *self.pose, self.pan, self.tilt, self.laser,
                                     self.slider, seen):
-            self.get_logger().info('HAKEM ' + line)
-        self.pub.publish(String(data=f'puan {self.ref.total()} | asamalar '
-                                     f'{sorted(self.ref.passed)} | atislar {self.ref.shots}'))
+            self.get_logger().info('REFEREE ' + line)
+        self.pub.publish(String(data=f'points {self.ref.total()} | stages '
+                                     f'{sorted(self.ref.passed)} | shots {self.ref.shots}'))
         if self.ref.finish_t is not None and not self.reported:
             self.report(t)
 
